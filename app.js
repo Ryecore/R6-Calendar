@@ -30,7 +30,8 @@ async function start(){
  if(token()) { const r=await call(db.rpc('get_my_room',{invite:token()})); if(r){room=r; rememberInvite(token()); await enter();} else $('#setup-info').textContent='Choisissez votre pseudo pour rejoindre ce calendrier.'; }
  else $('#setup-info').textContent='Sans lien d’invitation, un nouveau calendrier sera créé.';
 }
-$('#join').onclick=async()=>{try{ errorBox.textContent=''; const name=$('#nickname').value.trim(); if(!name) throw Error('Choisissez un pseudo.'); let invite=token(); if(!invite){invite=await call(db.rpc('create_room')); location.hash='invite='+encodeURIComponent(invite);} room=await call(db.rpc('join_room',{invite,nickname:name})); localStorage.setItem('r6-nickname',name); rememberInvite(invite); await enter();}catch(e){showError(e)}};
+$('#join').onclick=async()=>{try{ errorBox.textContent=''; const name=$('#nickname').value.trim(); if(!name) throw Error('Choisissez un pseudo.'); let invite=token(); if(!invite){invite=await call(db.rpc('create_room')); location.hash='invite='+encodeURIComponent(invite);} room=await call(db.rpc('join_room',{invite,nickname:name})); localStorage.setItem('r6-nickname',name); rememberInvite(invite); await enter();}catch(e){if((e?.message||'').toLowerCase().includes('lien invalide'))$('#invalid-invite').hidden=false;showError(e)}};
+$('#new-calendar').onclick=()=>{localStorage.removeItem(inviteStorageKey());history.replaceState(null,'',location.pathname+location.search);$('#invalid-invite').hidden=true;errorBox.textContent='';$('#setup-info').textContent='Un nouveau calendrier sera créé avec ton pseudo. Tu pourras ensuite copier son lien pour tes amis.';};
 async function enter(){ await refresh(); await activateAdmin(); $('#setup').hidden=true; $('#app').hidden=false; $('#copy').hidden=false; errorBox.textContent=''; setInterval(()=>refresh().catch(showError),30000); }
 
 // Paginer : la limite par défaut de l'API ne doit pas masquer les joueurs ou créneaux.
