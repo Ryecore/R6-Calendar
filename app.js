@@ -14,6 +14,9 @@ function initDateFields(form){for(const prefix of ['start','end']){const text=fo
 for(const form of document.querySelectorAll('#event-form'))initDateFields(form);
 const token = () => new URLSearchParams(location.hash.slice(1)).get('invite');
 const adminKey = () => new URLSearchParams(location.hash.slice(1)).get('admin');
+const recoveryKey = () => new URLSearchParams(location.hash.slice(1)).get('profil');
+function profileLink(invite,secret){const url=new URL(location.href);url.search='';url.hash=new URLSearchParams({invite,profil:secret}).toString();return url.toString();}
+function stripRecoveryKey(){const params=new URLSearchParams(location.hash.slice(1));params.delete('profil');history.replaceState(null,'',location.pathname+location.search+'#'+params.toString());}
 function invitationLink(){const url=new URL(location.href);url.hash='invite='+encodeURIComponent(token()||'');return url.toString();}
 async function activateAdmin(){ $('#admin-tab').hidden=true; if(!adminKey())return; const valid=await call(db.rpc('r6_admin_check',{target_room:room,admin_key:adminKey()}));if(!valid)throw Error('Lien administrateur invalide pour ce calendrier.');$('#admin-tab').hidden=false;}
 const inviteStorageKey = () => 'r6-last-invite:'+cfg.url;
@@ -27,12 +30,13 @@ async function start(){
  let session = (await call(db.auth.getSession())).session;
  if(!session) session = (await call(db.auth.signInAnonymously())).session;
  user=session.user; $('#nickname').value=localStorage.getItem('r6-nickname')||''; const params=new URLSearchParams(location.search); if(params.has('nouveau')){localStorage.removeItem(inviteStorageKey());params.delete('nouveau');const query=params.toString();history.replaceState(null,'',location.pathname+(query?'?'+query:''));} else restoreInvite();
+ if(token() && recoveryKey()){await call(db.rpc('r6_recover_profile',{invite:token(),secret:recoveryKey()}));stripRecoveryKey();}
  if(token()) { const r=await call(db.rpc('get_my_room',{invite:token()})); if(r){room=r; rememberInvite(token()); await enter();} else { $('#setup-info').textContent='Choisissez votre pseudo pour rejoindre ce calendrier.'; $('#invalid-invite').hidden=false; } }
  else $('#setup-info').textContent='Sans lien d’invitation, un nouveau calendrier sera créé.';
 }
 $('#join').onclick=async()=>{try{ errorBox.textContent=''; const name=$('#nickname').value.trim(); if(!name) throw Error('Choisissez un pseudo.'); let invite=token(); if(!invite){invite=await call(db.rpc('create_room')); location.hash='invite='+encodeURIComponent(invite);} room=await call(db.rpc('join_room',{invite,nickname:name})); localStorage.setItem('r6-nickname',name); rememberInvite(invite); await enter();}catch(e){if((e?.message||'').toLowerCase().includes('lien invalide'))$('#invalid-invite').hidden=false;showError(e)}};
 $('#new-calendar').onclick=()=>{localStorage.removeItem(inviteStorageKey());history.replaceState(null,'',location.pathname+location.search);$('#invalid-invite').hidden=true;errorBox.textContent='';$('#setup-info').textContent='Un nouveau calendrier sera créé avec ton pseudo. Tu pourras ensuite copier son lien pour tes amis.';};
-async function enter(){ await refresh(); await activateAdmin(); $('#setup').hidden=true; $('#app').hidden=false; $('#copy').hidden=false; errorBox.textContent=''; setInterval(()=>refresh().catch(showError),30000); }
+async function enter(){ await refresh(); await activateAdmin(); $('#setup').hidden=true; $('#app').hidden=false; $('#copy').hidden=false; $('#profile-link').hidden=false; errorBox.textContent=''; setInterval(()=>refresh().catch(showError),30000); }
 
 // Paginer : la limite par défaut de l'API ne doit pas masquer les joueurs ou créneaux.
 async function readAll(table){const out=[]; for(let offset=0;;offset+=1000){const part=await call(db.from(table).select('*').eq('room_id',room).range(offset,offset+999));out.push(...part);if(part.length<1000)return out;}}
@@ -53,6 +57,8 @@ function getMatches(){
 }
 function renderMatches(){const matches=getMatches(); $('#matches-list').innerHTML=matches.map((m,i)=>`<article class="item row"><div><strong>${m.ids.length} joueurs disponibles</strong><p>${fmt(m.start)} → ${fmt(m.end)}</p><p>${m.ids.map(id=>esc(member(id)?.nickname||'Joueur')).join(' · ')}</p></div><button data-match="${i}">Créer une soirée</button></article>`).join('')||'<p class="empty">Aucun créneau ne correspond aux critères.</p>';}
 function renderEvents(){const list=events.filter(e=>new Date(e.ends_at)>new Date()).sort((a,b)=>a.starts_at.localeCompare(b.starts_at)); $('#events-list').innerHTML=list.map(e=>{const rr=responses.filter(r=>r.event_id===e.id);return `<article class="item"><div class="row"><div><strong>${esc(e.title)}</strong><p>${esc(e.game)} · ${fmt(e.starts_at)} → ${fmt(e.ends_at)}</p><p>${e.cancelled?'ANNULÉE':'Confirmés : '+(rr.filter(r=>r.status==='yes').map(r=>esc(member(r.user_id)?.nickname)).join(', ')||'aucun')+' · Refus : '+(rr.filter(r=>r.status==='no').map(r=>esc(member(r.user_id)?.nickname)).join(', ')||'aucun')}</p></div><div>${!e.cancelled?`<button data-response="yes" data-event="${e.id}">Je participe</button><button class="secondary" data-response="no" data-event="${e.id}">Je refuse</button><button class="secondary" data-edit-event="${e.id}">Modifier</button><button class="secondary" data-cancel-event="${e.id}">Annuler la soirée</button>`:''}</div></div></article>`}).join('')||'<p class="empty">Aucune soirée prévue.</p>';}
+$('#profile-link').onclick=async()=>{try{if(!confirm('Créer un lien personnel ? Si tu en as déjà créé un, il ne fonctionnera plus.'))return;const secret=await call(db.rpc('r6_create_profile_key',{target_room:room}));$('#profile-url').value=profileLink(token(),secret);$('#profile-copy-status').textContent='Conserve ce lien en lieu sûr. Il ne sera pas affiché à nouveau.';$('#profile-dialog').showModal();}catch(e){showError(e)}};
+$('#copy-profile').onclick=async()=>{try{await navigator.clipboard.writeText($('#profile-url').value);$('#profile-copy-status').textContent='Lien copié. Conserve-le dans un endroit privé.';}catch(e){$('#profile-url').select();$('#profile-copy-status').textContent='Copie le lien sélectionné manuellement.';}};
 $('#copy').onclick=()=>navigator.clipboard.writeText(invitationLink()).then(()=>{ $('#copy').textContent='Lien copié !'; }).catch(showError);
 $('nav').onclick=e=>{const tab=e.target.dataset.tab;if(!tab)return;document.querySelectorAll('.view').forEach(v=>v.hidden=v.id!==tab);document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));};
 $('#player-filter').onchange=render; $('#minimum').oninput=renderMatches; $('#duration').oninput=renderMatches;
