@@ -26,8 +26,8 @@ async function start(){
  db = supabase.createClient(cfg.url,cfg.anonKey);
  let session = (await call(db.auth.getSession())).session;
  if(!session) session = (await call(db.auth.signInAnonymously())).session;
- user=session.user; $('#nickname').value=localStorage.getItem('r6-nickname')||''; restoreInvite();
- if(token()) { const r=await call(db.rpc('get_my_room',{invite:token()})); if(r){room=r; rememberInvite(token()); await enter();} else $('#setup-info').textContent='Choisissez votre pseudo pour rejoindre ce calendrier.'; }
+ user=session.user; $('#nickname').value=localStorage.getItem('r6-nickname')||''; const params=new URLSearchParams(location.search); if(params.has('nouveau')){localStorage.removeItem(inviteStorageKey());params.delete('nouveau');const query=params.toString();history.replaceState(null,'',location.pathname+(query?'?'+query:''));} else restoreInvite();
+ if(token()) { const r=await call(db.rpc('get_my_room',{invite:token()})); if(r){room=r; rememberInvite(token()); await enter();} else { $('#setup-info').textContent='Choisissez votre pseudo pour rejoindre ce calendrier.'; $('#invalid-invite').hidden=false; } }
  else $('#setup-info').textContent='Sans lien d’invitation, un nouveau calendrier sera créé.';
 }
 $('#join').onclick=async()=>{try{ errorBox.textContent=''; const name=$('#nickname').value.trim(); if(!name) throw Error('Choisissez un pseudo.'); let invite=token(); if(!invite){invite=await call(db.rpc('create_room')); location.hash='invite='+encodeURIComponent(invite);} room=await call(db.rpc('join_room',{invite,nickname:name})); localStorage.setItem('r6-nickname',name); rememberInvite(invite); await enter();}catch(e){if((e?.message||'').toLowerCase().includes('lien invalide'))$('#invalid-invite').hidden=false;showError(e)}};
