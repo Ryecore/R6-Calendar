@@ -62,7 +62,7 @@ function findSuggestedSessions(allEvents,allSlots,allResponses,currentUser,now=D
  const mine=allSlots.filter(s=>s.user_id===currentUser);
  return allEvents.filter(e=>!e.cancelled && +new Date(e.ends_at)>now).map(event=>{
   const state=eventSeatInfo(event,allResponses,currentUser);
-  if(state.mine||state.full)return null;
+  if(state.mine?.status==='yes'||state.full)return null;
   const start=+new Date(event.starts_at),end=+new Date(event.ends_at);
   const overlaps=mine.map(slot=>({start:Math.max(start,+new Date(slot.starts_at),now),end:Math.min(end,+new Date(slot.ends_at))})).filter(x=>x.end>x.start).sort((a,b)=>(b.end-b.start)-(a.end-a.start));
   if(!overlaps.length)return null;
